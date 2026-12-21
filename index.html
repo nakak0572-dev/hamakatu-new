@@ -4,7 +4,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MY STEP! ♡</title>
+<title>MY STEP! ♡ Dress Up</title>
 <style>
 *{box-sizing:border-box}
 body{
@@ -200,7 +200,7 @@ button{cursor:pointer}
    </div>
    <div class="stats" style="margin-top:10px">
     <div class="stat">
-     <span class="muted">👟 今日の歩数</span>
+     <span class="muted">👟 今日の歩数（毎日0時にリセット）</span>
      <strong id="stepsTotal">0</strong>
      <span class="muted">歩</span>
     </div>
@@ -304,7 +304,7 @@ button{cursor:pointer}
    友達の作品を読み込む
    <input type="file" id="importFile" accept=".json" hidden>
   </label>
-  <p class="muted">読み込みを行うと、現在の端末データが置き換わります。</p>
+  <p class="muted">読み込みを行うと、現在の端末データが置き換わります。キャラクター画像は共有されないため、imagesフォルダを別途同じ場所に用意してください。</p>
   <div class="status" id="shareStatus"></div>
  </div>
 </section>
@@ -314,12 +314,12 @@ button{cursor:pointer}
 <script>
 // キャラクター画像
 const IMAGES={
- white:"images/white.webp",
- mint:"images/mint.webp",
- red:"images/red.webp",
- purple:"images/purple.webp",
- black:"images/black.webp",
- bear:"images/bear.webp"
+ white:"images/white.jpeg",
+ mint:"images/mint.jpeg",
+ red:"images/red.jpeg",
+ purple:"images/purple.jpeg",
+ black:"images/black.jpeg",
+ bear:"images/bear.jpeg"
 };
 
 // ショップ商品
@@ -350,6 +350,8 @@ const ACCESSORIES=[
 // データ
 const DEFAULT={
  steps:0,
+ todaySteps:0,
+ stepDate:new Date().toLocaleDateString("sv-SE"),
  points:0,
  owned:["white"],
  current:"white",
@@ -358,30 +360,68 @@ const DEFAULT={
  selected:null
 };
 
-let data=JSON.parse(
- localStorage.getItem("MY_STEP_DATA")||"null"
-)||structuredClone(DEFAULT);
+function todayKey(){
+ return new Date().toLocaleDateString("sv-SE");
+}
+
+function loadData(){
+ try{
+  const saved=JSON.parse(localStorage.getItem("MY_STEP_DATA")||"null");
+  if(!saved||typeof saved!=="object")return structuredClone(DEFAULT);
+  const loaded={...DEFAULT,...saved};
+  if(!Array.isArray(loaded.owned))loaded.owned=["white"];
+  if(!Array.isArray(loaded.ownedAccessories))loaded.ownedAccessories=[];
+  if(!Array.isArray(loaded.placed))loaded.placed=[];
+  if(!CHARACTERS.some(x=>x.id===loaded.current))loaded.current="white";
+  if(!Number.isSafeInteger(loaded.steps)||loaded.steps<0)loaded.steps=0;
+  if(!Number.isSafeInteger(loaded.points)||loaded.points<0)loaded.points=0;
+  if(!Number.isSafeInteger(loaded.todaySteps)||loaded.todaySteps<0)loaded.todaySteps=0;
+  if(loaded.stepDate!==todayKey()){
+   loaded.todaySteps=0;
+   loaded.stepDate=todayKey();
+  }
+  loaded.owned=[...new Set(["white",...loaded.owned.filter(id=>CHARACTERS.some(x=>x.id===id))])];
+  loaded.ownedAccessories=[...new Set(loaded.ownedAccessories.filter(id=>ACCESSORIES.some(x=>x.id===id)))];
+  loaded.placed=loaded.placed.filter(x=>x&&typeof x.id==="string"&&typeof x.emoji==="string")
+   .map(x=>({id:x.id,emoji:x.emoji,x:clamp(Number(x.x)||50,2,98),y:clamp(Number(x.y)||30,2,98),size:clamp(Number(x.size)||42,20,100)}));
+  if(!loaded.placed.some(x=>x.id===loaded.selected))loaded.selected=null;
+  return loaded;
+ }catch(e){
+  console.warn("保存データを読み込めませんでした",e);
+  return structuredClone(DEFAULT);
+ }
+}
+
+function clamp(value,min,max){return Math.max(min,Math.min(max,value));}
+
+let data=loadData();
 
 let shopMode="characters";
 let drag=null;
 
 function save(){
- localStorage.setItem("MY_STEP_DATA",JSON.stringify(data));
+ try{
+  localStorage.setItem("MY_STEP_DATA",JSON.stringify(data));
+ }catch(e){
+  console.warn("データを保存できませんでした",e);
+ }
 }
 
 function render(){
  document.getElementById("pointsTop").textContent=data.points.toLocaleString();
- document.getElementById("stepsTotal").textContent=data.steps.toLocaleString();
+ document.getElementById("stepsTotal").textContent=data.todaySteps.toLocaleString();
  document.getElementById("pointsTotal").textContent=data.points.toLocaleString();
 
  document.getElementById("homeCharacter").src=IMAGES[data.current];
  document.getElementById("dressCharacter").src=IMAGES[data.current];
+ document.getElementById("homeCharacter").alt="キャラクター画像";
+ document.getElementById("dressCharacter").alt="キャラクター画像";
 
- const remain=Math.max(0,5000-data.steps%5000);
+ const remain=Math.max(0,5000-data.todaySteps%5000);
  document.getElementById("goalText").textContent=
   remain===5000?"5,000歩を目指そう！":"次の目標まであと"+remain+"歩！";
  document.getElementById("goalBar").style.width=
-  (data.steps%5000/5000*100)+"%";
+  (data.todaySteps%5000/5000*100)+"%";
 
  renderAccessories("homeAccessories");
  renderAccessories("dressAccessories");
@@ -404,12 +444,21 @@ document.querySelectorAll("[data-page]").forEach(btn=>{
 
 // 歩数
 function addSteps(value){
- const n=Math.floor(Number(value));
- if(!Number.isFinite(n)||n<=0){
-  document.getElementById("stepStatus").textContent="1以上の歩数を入力してください。";
+ const n=Number(value);
+ if(!Number.isSafeInteger(n)||n<=0||n>100000){
+  document.getElementById("stepStatus").textContent="1〜100,000の整数を入力してください。";
+  return;
+ }
+ if(data.stepDate!==todayKey()){
+  data.todaySteps=0;
+  data.stepDate=todayKey();
+ }
+ if(!Number.isSafeInteger(data.steps+n)||!Number.isSafeInteger(data.points+n)){
+  document.getElementById("stepStatus").textContent="数値が大きすぎます。";
   return;
  }
  data.steps+=n;
+ data.todaySteps+=n;
  data.points+=n;
  document.getElementById("stepInput").value="";
  render();
@@ -454,6 +503,14 @@ function renderShop(){
    const img=document.createElement("img");
    img.src=IMAGES[item.id];
    img.alt=item.name;
+   img.onerror=()=>{
+    img.style.display="none";
+    const msg=document.createElement("div");
+    msg.textContent="画像が見つかりません";
+    msg.className="muted";
+    msg.style.padding="45px 0";
+    img.parentElement.insertBefore(msg,img);
+   };
    card.appendChild(img);
   }else{
    const emoji=document.createElement("div");
@@ -516,6 +573,8 @@ function renderWardrobe(){
 
   const img=document.createElement("img");
   img.src=IMAGES[item.id];
+  img.alt=item.name;
+  img.onerror=()=>{img.style.display="none";};
 
   const name=document.createElement("strong");
   name.textContent=item.name;
@@ -680,7 +739,7 @@ document.getElementById("exportBtn").onclick=()=>{
  a.href=url;
  a.download="MY_STEP_共有データ.json";
  a.click();
- URL.revokeObjectURL(url);
+ setTimeout(()=>URL.revokeObjectURL(url),1000);
  document.getElementById("shareStatus").textContent="書き出しました！";
 };
 
@@ -691,11 +750,22 @@ document.getElementById("importFile").onchange=async e=>{
  try{
   const obj=JSON.parse(await file.text());
 
-  if(obj.app!=="MY_STEP"||!obj.data)throw new Error();
-
+  if(obj.app!=="MY_STEP"||!obj.data||typeof obj.data!=="object")throw new Error();
+  const incoming=obj.data;
+  if(!Array.isArray(incoming.owned)||!Array.isArray(incoming.ownedAccessories)||!Array.isArray(incoming.placed))throw new Error();
   if(!confirm("現在のデータを置き換えますか？"))return;
 
-  data={...DEFAULT,...obj.data};
+  data={...DEFAULT,...incoming};
+  data.steps=Number.isSafeInteger(data.steps)&&data.steps>=0?data.steps:0;
+  data.points=Number.isSafeInteger(data.points)&&data.points>=0?data.points:0;
+  data.todaySteps=Number.isSafeInteger(data.todaySteps)&&data.todaySteps>=0?data.todaySteps:0;
+  data.stepDate=todayKey();
+  data.owned=[...new Set(["white",...data.owned.filter(id=>CHARACTERS.some(x=>x.id===id))])];
+  data.ownedAccessories=[...new Set(data.ownedAccessories.filter(id=>ACCESSORIES.some(x=>x.id===id)))];
+  data.placed=data.placed.filter(x=>x&&typeof x.id==="string"&&typeof x.emoji==="string")
+   .map(x=>({id:x.id,emoji:x.emoji,x:clamp(Number(x.x)||50,2,98),y:clamp(Number(x.y)||30,2,98),size:clamp(Number(x.size)||42,20,100)}));
+  if(!CHARACTERS.some(x=>x.id===data.current)||!data.owned.includes(data.current))data.current="white";
+  if(!data.placed.some(x=>x.id===data.selected))data.selected=null;
   render();
 
   document.getElementById("shareStatus").textContent="読み込みました！";
